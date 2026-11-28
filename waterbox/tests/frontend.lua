@@ -33,57 +33,64 @@ for line in io.lines(os.getenv("MINIHAWK_JOB")) do
 end
 meta.path = job.meta
 
-if emu.getsystemid() ~= "SonicOrigins" then finish("ERROR", "wrong system id: " .. tostring(emu.getsystemid())) end
+local function body()
+	if emu.getcorename() ~= "rsdkv5u" then finish("ERROR", "wrong core: " .. tostring(emu.getcorename())) end
 
-pcall(function() client.speedmode(6400) end)
-pcall(function() client.invisibleemulation(true) end)
+	pcall(function() client.speedmode(6400) end)
+	pcall(function() client.invisibleemulation(true) end)
 
--- to the frame count asked for, whichever frame the project opened at (a
--- project run pauses at the end of its movie, so one frame more never comes)
-local frames = tonumber(job.frames) or 100
-while emu.framecount() < frames do
-	emu.frameadvance()
+	-- to the frame count asked for, whichever frame the project opened at (a
+	-- project run pauses at the end of its movie, so one frame more never comes)
+	local frames = tonumber(job.frames) or 100
+	while emu.framecount() < frames do
+		emu.frameadvance()
+	end
+	meta.frames = emu.framecount()
+	meta.lag = emu.lagcount()
+
+	local function dump(domain, file)
+		memory.usememorydomain(domain)
+		local size = memory.getcurrentmemorydomainsize()
+		local bytes = memory.read_bytes_as_array(0, size, domain)
+		local chunks = {}
+		for i = 1, #bytes do chunks[i] = string.char(bytes[i]) end
+		writeAll(job.out .. "/" .. file, table.concat(chunks))
+		return bytes
+	end
+	dump("Game State", "gamestate.bin")
+	local pl = dump("Players", "players.bin")
+
+	if job.save == "1" then
+		local ok, err = pcall(function() movie.save() end)
+		meta.saved = ok and "1" or tostring(err)
+	end
+
+	if game ~= nil and game.list ~= nil then
+		local ok, err = pcall(function()
+			meta.game_list = #game.list()
+			meta.game_x = game.get("Player 1.X")
+			meta.game_x_bytes = pl[1] + pl[2] * 256 + pl[3] * 65536 + pl[4] * 16777216  -- Player 1.X is the block's first s32
+			meta.game_set = tostring(game.set("Player 1.X", 9))
+			meta.game_x_after_set = game.get("Player 1.X")
+			meta.game_unknown = tostring(game.get("No Such Property"))
+			meta.game_time_ms = game.get("Stage.Time Ms")
+			-- the game's own global variables, by the names its GameConfig gives
+			-- them; the engine's mode, by its value's name; a read-only one refused
+			meta.game_presses = game.get("Global.test.presses")
+			meta.game_presses_set = tostring(game.set("Global.test.presses", 77))
+			meta.game_presses_after_set = game.get("Global.test.presses")
+			meta.game_mode = tostring(game.describe("Engine.Mode").label)
+			meta.game_version_set = tostring(game.set("Engine.Version", 5))
+		end)
+		if not ok then meta.game_error = tostring(err) end
+	else
+		meta.game_list = "absent"
+	end
+
+	finish("OK", "")
 end
-meta.frames = emu.framecount()
-meta.lag = emu.lagcount()
 
-local function dump(domain, file)
-	memory.usememorydomain(domain)
-	local size = memory.getcurrentmemorydomainsize()
-	local bytes = memory.read_bytes_as_array(0, size, domain)
-	local chunks = {}
-	for i = 1, #bytes do chunks[i] = string.char(bytes[i]) end
-	writeAll(job.out .. "/" .. file, table.concat(chunks))
-	return bytes
+local ok, err = xpcall(body, debug.traceback)
+if not ok then
+	finish("ERROR", (tostring(err):gsub("%s*\n%s*", " | ")))
 end
-dump("Game State", "gamestate.bin")
-local pl = dump("Players", "players.bin")
-
-if job.save == "1" then
-	local ok, err = pcall(function() movie.save() end)
-	meta.saved = ok and "1" or tostring(err)
-end
-
-if game ~= nil and game.list ~= nil then
-	local ok, err = pcall(function()
-		meta.game_list = #game.list()
-		meta.game_x = game.get("Player 1.X")
-		meta.game_x_bytes = pl[1] + pl[2] * 256 + pl[3] * 65536 + pl[4] * 16777216  -- Player 1.X is the block's first s32
-		meta.game_set = tostring(game.set("Player 1.X", 9))
-		meta.game_x_after_set = game.get("Player 1.X")
-		meta.game_unknown = tostring(game.get("No Such Property"))
-		meta.game_time_ms = game.get("Stage.Time Ms")
-		-- the game's own global variables, by the names its GameConfig gives
-		-- them; the engine's mode, by its value's name; a read-only one refused
-		meta.game_presses = game.get("Global.test.presses")
-		meta.game_presses_set = tostring(game.set("Global.test.presses", 77))
-		meta.game_presses_after_set = game.get("Global.test.presses")
-		meta.game_mode = tostring(game.describe("Engine.Mode").label)
-		meta.game_version_set = tostring(game.set("Engine.Version", 5))
-	end)
-	if not ok then meta.game_error = tostring(err) end
-else
-	meta.game_list = "absent"
-end
-
-finish("OK", "")
