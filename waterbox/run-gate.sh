@@ -36,15 +36,20 @@
 #   names        no name (the core's, the engine's, a game's, a character's)
 #                is translated or has an ending put on it in any of the 26
 #                language tables (tests/check-names.py)
+#   no sound     the test games without their sound files, as a pack and as
+#                a zip: the core says once on standard error that a sound
+#                file is missing and where the sound is (issue 707); with
+#                their sound it says nothing
 #   origins      (with -1, -2, -c) the equivalence, rerecord and session
 #                tests on Sonic Origins' Sonic 1, Sonic 2 and Sonic CD data
 #                packs, which are never in the repository, and that each
-#                reaches a stage and runs in it with sound
+#                reaches a stage and runs in it - in silence, as Origins'
+#                packs carry no sound, with the note said once
 #   standalone   (with RSDKV5U_SONIC1_2013, RSDKV5U_SONIC2_2013: the 2013
 #                releases' data.rsdk; RSDKV5U_SONICCD_2011: the 2011 Sonic
 #                CD's data_mobile.rsdk) the pack as it comes is refused; a
 #                copy converted by tests/convert-pack.py gets the same tests
-#                as the Origins packs
+#                as the Origins packs, with its sound
 #
 # usage: run-gate.sh -m <miniBox dir> [-1 <Sonic1u.rsdk>] [-2 <Sonic2u.rsdk>] [-c <SonicCDu.rsdk>]
 # (the packs may also be given as RSDKV5U_SONIC1, RSDKV5U_SONIC2, RSDKV5U_SONICCD)
@@ -177,6 +182,45 @@ EOF
 	same "$v zip" "$work/$v-zip.w" "$work/$v.w" "the Data folder's zip: the pack's run, sandbox"
 	same "$v zip" "$work/$v-zip.r" "$work/$v-zip.w" "the Data folder's zip: save+load before every frame = straight ($(sed -n 's/stateBytes=//p' "$work/$v-zip.rerr") state bytes)"
 	same "$v zip" "$work/$v-flat.w" "$work/$v.w" "a zip of the Data folder's contents: the pack's run"
+done
+
+echo "== a game without its sound (issue 707)"
+# Sonic Origins' own packs carry no music and no sound effects: Origins keeps
+# them in its own sound files. The test games made without their sound files
+# stand for them, as a pack and as a zip of the Data folder: the core says
+# once, on standard error, which sound file is missing, where the sound is
+# and how to give it. The test games with their sound say nothing of it.
+note="is not in the game's data, so the game plays without it"
+for v in v4 v3; do
+	file="$(cd "$work/$v" && ls ./*.rsdk)"
+	file="${file#./}"
+	for form in pack zip; do
+		d="$work/$v-silent-$form"
+		mkdir -p "$d"
+		cp "$work/$v/settings" "$d/settings"
+		if [ "$form" = zip ]; then
+			python3 "$here/tests/make-test-game.py" "$v" "$d/data.zip" silent && mv "$d/data.zip" "$d/$file"
+		else
+			python3 "$here/tests/make-test-game.py" "$v" "$d/$file" silent
+		fi
+		"$native" "$d" --frames $frames --movie "$movie" > "$d.n" 2> "$d.nerr"
+		"$wbx" "$core" "$d" --frames $frames --movie "$movie" > "$d.w" 2> "$d.werr"
+		nn="$(grep -c "$note" "$d.nerr" || true)"
+		nw="$(grep -c "$note" "$d.werr" || true)"
+		said="$(grep -o "rsdkv5u: [^ ]* $note" "$d.nerr" | head -1 | cut -d' ' -f2)"
+		if [ "$nn" = 1 ] && [ "$nw" = 1 ] && grep -q "2013 release of Sonic 1 or Sonic 2, or of the 2011 release of Sonic CD" "$d.werr" &&
+		   case "$said" in Data/SoundFX/*|Data/Music/*) true ;; *) false ;; esac; then
+			pass "$v without sound ($form): said once on standard error, native and sandbox: $said is not in the game's data"
+		else
+			fail "$v without sound ($form): said $nn times natively, $nw in the sandbox ($said)"
+		fi
+	done
+	"$native" "$work/$v" --frames $frames --movie "$movie" > /dev/null 2> "$work/$v.nerr"
+	if grep -q "$note" "$work/$v.nerr" "$work/$v.werr" "$work/$v-zip.werr"; then
+		fail "$v with its sound: the core says a sound file is missing"
+	else
+		pass "$v with its sound: nothing is said of missing sound (pack native and sandbox, zip sandbox)"
+	fi
 done
 
 echo "== turbo"
@@ -340,18 +384,30 @@ play() { # play <name> <setting> <firmware name> <pack the core takes>
 	gn=1800
 	gat=1620
 	"$native" "$d" --frames $gn $route --trace "$d/t" --trace-props "Engine.Version,Stage.Category,Player 1.X" \
-		--screenshot 870:"$d/f870.tga" --screenshot 1300:"$d/f1300.tga" --screenshot 1790:"$d/f1790.tga" --audio "$d/pcm" > "$d/n"
+		--screenshot 870:"$d/f870.tga" --screenshot 1300:"$d/f1300.tga" --screenshot 1790:"$d/f1790.tga" --audio "$d/pcm" > "$d/n" 2> "$d/nerr"
 	"$wbx" "$core" "$d" --frames $gn $route > "$d/w" 2>/dev/null
 	same "$1" "$d/w" "$d/n" "native = sandbox, $gn frames"
 	# in a stage (category 1, Regular) and run on: Player 1.X (16.16) at the
-	# end at least 500 pixels past where it was at frame 1000; the last ten
-	# seconds not silent
+	# end at least 500 pixels past where it was at frame 1000. The sound, as
+	# the pack has it ($sound): a release's pack carries its music and
+	# effects, so the last ten seconds are not silent; Sonic Origins' own
+	# packs carry none (issue 707), so the whole run is silent and the core
+	# says once on standard error where the sound is
 	x0="$(at "$d/t" 1000 3)"; x1="$(at "$d/t" 1799 3)"; cat="$(at "$d/t" 1799 2)"
 	loud="$(python3 -c "import array, math, sys; a = array.array('h', open(sys.argv[1], 'rb').read())[-441000:]; print(int(math.sqrt(sum(v * v for v in a[::5]) / max(1, len(a[::5])))))" "$d/pcm")"
-	if [ "$cat" = 1 ] && [ $(( (x1 - x0) >> 16 )) -ge 500 ] && [ "$loud" -ge 500 ]; then
-		pass "$1: v$(at "$d/t" 1799 1) mode, in a stage, Player 1 ran $(( (x1 - x0) >> 16 )) pixels from frame 1000; sound level $loud in the last ten seconds"
+	peak="$(python3 -c "import array, sys; print(max((abs(v) for v in array.array('h', open(sys.argv[1], 'rb').read())), default=0))" "$d/pcm")"
+	said="$(grep -c "is not in the game's data, so the game plays without it" "$d/nerr" || true)"
+	if [ "$sound" = silent ]; then
+		sound_ok=$([ "$peak" = 0 ] && [ "$said" = 1 ] && echo yes || true)
+		heard="silent all through (peak 0) as the pack has no sound, and said once on standard error"
 	else
-		fail "$1: category $cat, Player 1.X $x0 -> $x1, sound level $loud (pictures in $d)"
+		sound_ok=$([ "$loud" -ge 500 ] && [ "$said" = 0 ] && echo yes || true)
+		heard="sound level $loud in the last ten seconds"
+	fi
+	if [ "$cat" = 1 ] && [ $(( (x1 - x0) >> 16 )) -ge 500 ] && [ "$sound_ok" = yes ]; then
+		pass "$1: v$(at "$d/t" 1799 1) mode, in a stage, Player 1 ran $(( (x1 - x0) >> 16 )) pixels from frame 1000; $heard"
+	else
+		fail "$1: category $cat, Player 1.X $x0 -> $x1, sound level $loud, peak $peak, said $said times on standard error, expected $sound (pictures in $d)"
 	fi
 	"$wbx" "$core" "$d" --frames $gn $route --rerecord > "$d/r" 2>"$d/rerr"
 	same "$1" "$d/r" "$d/w" "rerecord = straight ($(sed -n 's/stateBytes=//p' "$d/rerr") state bytes)"
@@ -360,6 +416,7 @@ play() { # play <name> <setting> <firmware name> <pack the core takes>
 }
 origins() { # origins <name> <setting> <firmware name> <file>: Sonic Origins' packs, as the core takes them
 	[ -n "$4" ] || { echo "SKIP $1: no data pack given (-1, -2, -c or RSDKV5U_SONIC1, _SONIC2, _SONICCD); it is never in the repository"; return; }
+	sound=silent
 	play "$@"
 }
 # standalone <name> <setting> <firmware name> <variable> <refusal> <file>: a
@@ -374,6 +431,7 @@ standalone() {
 	printf '{"game": "%s"}' "$2" > "$d/settings"
 	refuse "$2-raw" "$5" "$1 as the release has it"
 	python3 "$here/tests/convert-pack.py" "$6" "$work/$2-raw/converted" > /dev/null || { fail "$1: the pack did not convert"; return; }
+	sound=loud
 	play "$1, converted for the test" "$2" "$3" "$work/$2-raw/converted"
 }
 sonic1="${sonic1:-${RSDKV5U_SONIC1:-}}"

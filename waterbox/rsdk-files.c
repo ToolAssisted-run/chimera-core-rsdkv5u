@@ -482,6 +482,49 @@ SDL_RWops *__wrap_SDL_RWFromFile(const char *file, const char *mode)
 	return SDL_RWFromFP(f, SDL_TRUE);
 }
 
+/* Sonic Origins' own packs carry no music and no sound effects (issue 707):
+ * Origins keeps them in its own sound files, outside the Retro Engine, which
+ * this core does not read. The engine says so in its log, a line a missing
+ * file ("Data file not found: <path>" from a pack, "File not found: <path>"
+ * from a Data folder); the first such line for a sound effect or a piece of
+ * music is passed on once, on standard error, which is the core log, with
+ * where the sound is and how to give it. A person reads it, but standard
+ * error is not translated (chimera docs/translations.md). The flag is not
+ * part of the machine (ECL_INVISIBLE): it is said once a process, whatever
+ * states are loaded. */
+ECL_INVISIBLE static int g_said_no_sound;
+
+static void note_missing_sound(const char *line, size_t len)
+{
+	static const char kNotFound[] = "not found: ";
+	const size_t n = sizeof kNotFound - 1;
+	if (g_said_no_sound || !line) return;
+	for (size_t at = 0; at + n <= len; at++)
+	{
+		if (memcmp(line + at, kNotFound, n)) continue;
+		/* the engine puts its user folder, "./", before a path it looks for
+		 * in a Data folder */
+		size_t p = at + n;
+		while (p + 2 <= len && line[p] == '.' && line[p + 1] == '/') p += 2;
+		const char *path = line + p;
+		const size_t left = len - p;
+		if (!((left >= 13 && !strncasecmp(path, "Data/SoundFX/", 13)) || (left >= 11 && !strncasecmp(path, "Data/Music/", 11))))
+			continue;
+		size_t plen = 0;
+		while (plen < left && path[plen] != '\n' && path[plen] != '\r') plen++;
+		g_said_no_sound = 1;
+		fprintf(stderr,
+			"rsdkv5u: %.*s is not in the game's data, so the game plays without it. Sonic Origins' own data packs "
+			"carry no music and no sound effects: Sonic Origins keeps them in its own sound files, which this core "
+			"does not read. For sound, give a zip of the game's Data folder (RetroED unpacks it from the pack) with "
+			"the Music and SoundFX folders of the 2013 release of Sonic 1 or Sonic 2, or of the 2011 release of "
+			"Sonic CD, added to it. This is said once.\n",
+			(int)plen, path);
+		fflush(stderr);
+		return;
+	}
+}
+
 /* a file written and closed: its bytes become the file */
 int __wrap_fclose(FILE *f)
 {
@@ -497,6 +540,8 @@ int __wrap_fclose(FILE *f)
 			mf->size = mf->writing_size;
 			mf->writing = NULL;
 			mf->writing_size = 0;
+			/* the engine's log, one line each time it writes */
+			if (!strcasecmp(mf->name, "log.txt")) note_missing_sound(mf->data, mf->size);
 			return r;
 		}
 	}

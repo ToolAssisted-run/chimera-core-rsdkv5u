@@ -579,3 +579,87 @@ Waiting for the owner's Sonic Origins packs. Then:
 5. Publishing, the owner's: a public repository, CI
    (`.github/workflows/chimera.yml`, copied from rsdkv5, ids changed, never
    run), a row in Chimera's official-cores.json and README.
+
+## Sonic Origins' own packs carry no sound (2026-12-02, Chimera issue 707)
+
+Issue 707: Sonic 1 from Sonic Origins, with the pack as it comes
+(Sonic1u.rsdk, SHA-1 74BC65B5EC11C77A2BFA8CAFC94A2BF3C0BE15F7), played with
+no music and no sound effects, even in a stage. The owner's decision was to
+investigate and fix ("Investigate and fix", then "Log + firmware note",
+user-decided, 2026-12-02).
+
+**Not a fault of the core.** The pack has no sound to play.
+
+- The data: the Switch release of Sonic Origins, its update unpacked (the
+  owner's copy, never in the repository). Its raw/retro/Sonic1u.rsdk is byte
+  for byte the report's file, from the PC release.
+- Standalone RSDKv5U (upstream at this core's pin, 191d7ae, SDL2, sound to a
+  file), 100 seconds from boot on that pack, through the title and the Green
+  Hill and Marble demos: its log names 68 files the pack lacks - all 64
+  sound effects (Data/SoundFX/..., the SEGA voice and the jump among them)
+  and the music (Data/Music/Titlescreen.ogg, GreenHill.ogg, Marble.ogg) -
+  and all 100 seconds are silent. The same standalone build on this core's
+  test game (with Data/Music/Tune.ogg) plays sound every second.
+- This core on that pack, the report's route (Start at frame 830, then
+  right with jumps; 3600 frames): Green Hill with score and rings, and every
+  sample of the sound is 0, natively, in the sandbox and with a state saved
+  and loaded before every frame, the same in all three. The core's own test
+  game plays its tune.
+- Where the sound is: Sonic Origins keeps it in its own sound files beside
+  the packs (raw/sound: STH1_music.acb/.awb and STH1_sfx.acb for Sonic 1,
+  STH2_ for Sonic 2, SCD_ for Sonic CD), CRI ADX2 banks whose HCA audio is
+  encrypted with a key of the game's. The Classic Music Pack DLC is the same
+  kind of bank. This core reads none of them; doing so would need that key,
+  which the repository cannot carry, and a decoder (put to the owner as an
+  option and not chosen).
+
+**What changed** (the owner's choice: a log line and a firmware note, no
+change to Chimera):
+
+- The core says once, on standard error, which is the core log, the first
+  time the engine finds a sound effect or a piece of music missing (the
+  engine's own log line, "Data file not found: Data/SoundFX/..." from a pack,
+  "File not found: ..." from a Data folder, read in rsdk-files.c as the
+  engine writes its log): which file, that Sonic Origins' packs carry no
+  sound and where it is, and how to give it - a zip of the game's Data
+  folder with the Music and SoundFX folders of the 2013 release (Sonic 1,
+  Sonic 2) or the 2011 release (Sonic CD). Standard error is not translated
+  (Chimera's docs/translations.md). The flag that keeps it to once is
+  invisible memory: not part of the machine, so loading a state neither
+  repeats nor hides it, and the machine is unchanged.
+- The three firmware texts end with the same note, in all 26 languages (the
+  25 other than English written by an AI model and not checked by a native
+  speaker). The README says it too.
+- The gate: the test games made without their sound files, as a pack and as
+  a zip (make-test-game.py's "silent"), must make the core say the line
+  exactly once, natively and in the sandbox; the test games with their
+  sound must not. The Origins legs expect what Origins' packs give: silence
+  all through and the line said once, where they asked for a sound level of
+  at least 500 and so could never pass on those packs. The converted
+  standalone packs keep asking for sound.
+
+**Measured** on jaffanator01 (Chimera a15d5c0a and its miniBox), with Sonic
+Origins' three packs from the Switch release's update (Sonic1u.rsdk 74BC65B5,
+Sonic2u.rsdk CA16F221, SonicCDu.rsdk 16D81D2D; unpacked for the run and
+deleted after it):
+
+- The new tests on the core as it was (7bd503f): the four "without sound"
+  legs fail (said 0 times), the two "with its sound" legs pass.
+- With the change, run-gate.sh: 57 passed, 0 failed, 3 skipped (the 2013 and
+  2011 packs, not given). Each Origins pack reaches a stage and runs in it
+  (Player 1 ran 1819, 2317 and 1566 pixels from frame 1000), silent all
+  through (peak 0) with the note said once; native = sandbox, a state saved
+  and loaded before every frame = straight, a session = straight. The test
+  games without their sound say the note once, as a pack and as a zip, in
+  both builds, naming Data/SoundFX/Test/Beep.wav; with their sound they say
+  nothing.
+- Broken on purpose (the call to the note taken out): the four "without
+  sound" legs fail again.
+- Two faults of the first version, found by these runs: the engine writes a
+  Data folder's paths with its user folder before them ("./Data/..."), so
+  the zip form said nothing until the note looked past it; and a count of
+  0 stopped the gate (it runs with set -e) instead of failing the leg.
+
+**Not proved**: the PC release's other packs (only Sonic1u.rsdk is known to
+be the same file); Windows; and reading Sonic Origins' own sound files, which
+the core does not do.

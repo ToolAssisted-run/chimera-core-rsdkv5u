@@ -8,6 +8,10 @@ scratch: no part of any Sega game is in them.
                                         its Data folder (issue 478), each
                                         compressed, as a person zips the
                                         folder a pack was unpacked into
+    make-test-game.py v4|v3 <out> silent  the same game without its sound
+                                        files, as Sonic Origins' packs are
+                                        (issue 707): no Data/SoundFX, no
+                                        Data/Music
 
 Sonic Origins keeps Sonic 1 and Sonic 2 as v4 games and Sonic CD as a v3
 game, each in a data pack of the v5 engine's layout whose header names the
@@ -266,9 +270,9 @@ end sub
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("v3", "v4"):
-        sys.exit("usage: make-test-game.py v3|v4 <out.rsdk>|<out.zip>")
-    common = {
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in ("v3", "v4") or sys.argv[3:] not in ([], ["silent"]):
+        sys.exit("usage: make-test-game.py v3|v4 <out.rsdk>|<out.zip> [silent]")
+    common = {} if sys.argv[3:] == ["silent"] else {
         "Data/SoundFX/Test/Beep.wav": beep(),
         "Data/Music/Tune.ogg": open(os.path.join(HERE, "tune.ogg"), "rb").read(),
     }
