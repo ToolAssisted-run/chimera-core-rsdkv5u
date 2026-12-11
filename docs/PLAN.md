@@ -663,3 +663,36 @@ deleted after it):
 **Not proved**: the PC release's other packs (only Sonic1u.rsdk is known to
 be the same file); Windows; and reading Sonic Origins' own sound files, which
 the core does not do.
+
+## The picture handed out is in no state (2026-12-11, Chimera's turbo states check)
+
+Chimera's Turbo seek runs frames without drawing them
+(`SetRenderingEnabled(0)`) and stores states on the way. Two things made a
+state stored on such a frame differ from one stored on the same frame played
+normally, though the game was the same, and TAStudio's state history check
+reported those states as bad:
+
+- The picture handed out (`video` in the driver's `g`) was in memory a state
+  holds, and kept the last picture drawn before the seek. It is now
+  `g_video`, `ECL_INVISIBLE`: every frame writes the whole picture again and
+  nothing reads it back. A copy of the drawing switch in `g`, which nothing
+  read, is gone.
+- The picture was read back from SDL's renderer only on frames drawn, and
+  that read allocates and frees memory (SDL converts the pixels through
+  surfaces of its own). Skipping it left the heap different, in 35 places by
+  frame 30. The picture is now read on every frame, drawn or not, so Turbo
+  changes nothing in this core. The tests' turbo run (run-gate.sh, `turbo`)
+  now asks for the same run, pictures and all, where it asked for the first
+  half's pictures not to be drawn.
+
+The owner decided that every core's test script runs Chimera's check for
+this (user-decided, 2026-12-10): `engine:turbo-states` in
+`tests/run-frontend.sh` plays the test movie's project (the core's own v4
+test game) and compares the states at three, six and nine tenths of the
+movie (frames 30, 60 and 90) stored drawn and not drawn (`chimera-run
+--check-turbo-states`, under a second). Before the change it named `g +
+0x50` (the switch), `g + 0x2480` (the picture) and 35 places in the heap;
+with only the picture made invisible it still named the heap, and with the
+read put back to frames drawn only, broken on purpose, it failed again on
+the heap. A state at frame 90, every frame drawn, went from 5,982,944 to
+5,581,536 bytes.

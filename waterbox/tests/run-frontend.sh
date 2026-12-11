@@ -155,6 +155,19 @@ else
 		report "engine:project" FAIL "$(grep -m1 detail= "$work/proj.meta" 2>/dev/null) (build/frontend/proj.log)"
 	fi
 
+	# a Turbo seek runs frames without drawing them and stores states on the
+	# way: each must be the same bytes as a state stored after the same frames
+	# drawn (the picture handed out is in no state); at three, six and nine
+	# tenths of the movie
+	at="$((frames * 3 / 10)),$((frames * 6 / 10)),$((frames * 9 / 10))"
+	( cd "$work" && "$crun" --project "$work/test.chimeraProject" "$pkg" --firmware "$fwid=$data" \
+		--check-turbo-states "$at" > "$work/turbo.log" 2>&1 )
+	if [ $? -eq 0 ] && [ "$(grep -c ': the same' "$work/turbo.log")" = 3 ]; then
+		report "engine:turbo-states" PASS "states stored at frames $at of the movie are the same bytes drawn or not"
+	else
+		report "engine:turbo-states" FAIL "$(grep '^turbo-states ' "$work/turbo.log" | grep -v ': the same' | head -4 | tr '\n' ' ')(build/frontend/turbo.log)"
+	fi
+
 	# the v3 test game (Sonic CD's firmware), the engine's other legacy mode,
 	# through chimera-run the same way
 	if [ -z "$game" ]; then

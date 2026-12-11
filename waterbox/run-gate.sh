@@ -17,8 +17,8 @@
 #                run, in both builds, and across a session started after the
 #                write
 # and once:
-#   turbo        the first half not drawn: the rest the same, and the first
-#                half's pictures really not drawn
+#   turbo        the first half not drawn: the same run, pictures and
+#                all (the picture is read on every frame, drawn or not)
 #   pokes        a property written before a frame lands in the game: a
 #                player's position, a global variable by its name
 #   settings     randomSeed is what the game's random numbers follow;
@@ -225,10 +225,10 @@ done
 
 echo "== turbo"
 "$native" "$work/v4" --frames $frames --movie "$movie" --turbo > "$work/t.txt"
-digests "$work/t.txt" | grep -v '^videoHash=' > "$work/t.d"
-digests "$work/v4.n" | grep -v '^videoHash=' > "$work/n.d"
-if cmp -s "$work/t.d" "$work/n.d" && [ "$(value "$work/t.txt" videoHash)" != "$(value "$work/v4.n" videoHash)" ]; then
-	pass "turbo: first half undrawn - the second half's pictures, the sound, the frames and memory the same; the first half's pictures not"
+digests "$work/t.txt" > "$work/t.d"
+digests "$work/v4.n" > "$work/n.d"
+if cmp -s "$work/t.d" "$work/n.d"; then
+	pass "turbo: first half undrawn - the same run, pictures and all (the picture is read on every frame)"
 else
 	fail "turbo"; diff "$work/t.d" "$work/n.d" | head
 fi
